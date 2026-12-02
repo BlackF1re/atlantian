@@ -70,6 +70,14 @@ reject_case 13.1.0 13.1.1 true 13.1.1-1
 # Both editions must accept an adjacent Debian-major release over RAM kexec.
 run_case nand 13.1.0 14.1.0 false 14.1.0-1 14.1.0-1
 run_case sd 13.1.0 14.1.0 false 14.1.0-1 14.1.0-1
+# Prefer a same-major update even if a newer Debian generation is available.
+for edition in sd nand; do
+  printf '13.1.0\n' >"$tmp/version"
+  { release_json 14.1.0 false 14.1.0-1; release_json 13.1.1 false 13.1.1-1; } | jq -s . >"$tmp/releases.json"
+  PATH="$tmp/bin:$PATH" ATLANTIAN_TEST_RELEASES_JSON="$tmp/releases.json" ATLANTIAN_RELEASE_CONFIG="$tmp/releases.conf" \
+    ATLANTIAN_UPDATE_STATE_DIR="$tmp/state" ATLANTIAN_VERSION_FILE="$tmp/version" ATLANTIAN_STORAGE_EDITION="$edition" sh "$CHECKER" --refresh >/dev/null
+  grep -qx 'version=13.1.1' "$tmp/state/available.env" || fail "$edition did not prefer the same Debian major"
+done
 # Never skip a Debian major or offer a downgrade in the automatic updater.
 printf '13.1.0\n' >"$tmp/version"
 release_json 15.1.0 false 15.1.0-1 | jq -s . >"$tmp/releases.json"
