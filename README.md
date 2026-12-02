@@ -32,7 +32,7 @@ Then:
 4. use UART at `115200 8N1` or find the DHCP address on Ethernet;
 5. follow [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
-The default hostname is `atlantian`. A fresh image intentionally permits initial `root` provisioning with an empty password; set a password or SSH key before connecting the board to an untrusted network. See [SECURITY.md](SECURITY.md).
+The default hostname is `atlantian`. A fresh image intentionally permits initial `root` provisioning with an empty password; set a non-empty password or configure key-only authentication before connecting the board to an untrusted network. See [SECURITY.md](SECURITY.md).
 
 ## Storage models
 
@@ -68,7 +68,7 @@ atlantian-sysupgrade --notes
 atlantian-sysupgrade
 ```
 
-SD and NAND both support authenticated same-major and immediately adjacent Debian-major RAM-kexec updates. The target NAND immutable base is replaced and supported user state is rebased; SD updates Debian through APT inside the RAM maintainer.
+SD and NAND both support authenticated same-major and immediately adjacent Debian-major RAM-kexec updates. RAM upgrades currently require a 1 GiB board with at least 700,000 KiB available; 512 MiB boards can check releases but cannot perform RAM upgrades. The target NAND immutable base is replaced and supported user state is rebased; SD updates Debian through APT inside the RAM maintainer.
 
 Stable installations do not automatically opt into alpha/beta/rc versions, regardless of GitHub's display label. Existing alpha installations may upgrade to the public beta line, and beta installations may upgrade to later beta or compatible stable versions. Release discovery prefers a newer release in the currently installed Debian major before offering an eligible next-major release.
 
@@ -89,7 +89,7 @@ The unified `atlantian-sysupgrade` installs a signed release through autonomous 
 
 The SSH update notice is explicitly cached; run `atlantian-sysupgrade --check` for live release discovery. The periodic timer normally refreshes the cache approximately hourly (subject to scheduling jitter).
 
-The upstream watcher refreshes pinned inputs daily but does not publish images. Automatic releases run at the weekly publication window (Sunday 12:17 Asia/Tomsk) only if release-relevant sources have changed. Maintainers can explicitly publish critical fixes earlier; installed boards continue receiving Debian updates independently via APT.
+The upstream watcher refreshes pinned inputs daily but does not publish images. Weekly builds run on Sunday at 12:17 Asia/Tomsk when release-relevant sources have changed. Automatic publication is temporarily paused pending hardware validation; builds continue. Maintainers can explicitly publish critical fixes earlier; installed boards continue receiving Debian updates independently via APT.
 
 A separate post-publication `Release Signature` workflow signs the exact public `SHA256SUMS`; release-write permission and OIDC signing permission are intentionally split across different jobs. Release discovery ignores a publication until `SHA256SUMS.sigstore.json` exists; the SD/NAND transaction then fails closed unless that bundle cryptographically verifies against the installed trust root.
 

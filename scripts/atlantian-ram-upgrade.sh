@@ -15,15 +15,10 @@ case "$mode" in
  *) fail 'unknown option' ;;
 esac
 [[ $(id -u) == 0 ]] || fail 'run as root'
-for bin in curl jq kexec cpio zstd tar sha256sum systemctl ldd dropbearconvert \
-  dropbear rsync chroot; do need "$bin"; done
-[[ -s /etc/ssh/ssh_host_ed25519_key ]] || fail 'no SSH host key'
-[[ -s /usr/lib/atlantian/ram-upgrade-busybox ]] || fail 'static RAM BusyBox missing'
-[[ -r /sys/firmware/fdt ]] || fail 'live FDT missing'
-[[ $(cat /proc/sys/kernel/kexec_load_disabled) == 0 ]] || fail 'kexec disabled'
-case "$(tr -d '\000' </proc/device-tree/model)" in *Antminer*S9*) ;; *) fail 'unsupported board' ;; esac
-mem=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
-[[ $mem =~ ^[0-9]+$ && $mem -ge 700000 ]] || fail 'insufficient RAM'
+need flock
+mkdir -p /run/lock
+exec 9>/run/lock/atlantian-maintenance.lock
+flock -n 9 || fail 'another AtlANTian maintenance operation is running'
 /usr/local/sbin/atlantian-release-check --refresh >/dev/null
 [[ -s /var/lib/atlantian/update/available.env ]] || { echo 'No newer compatible release.'; exit 0; }
 target=$(get version); tag=$(get tag); current=$(cat /usr/lib/atlantian/version)
@@ -34,6 +29,15 @@ oldmajor=$(major "$current"); newmajor=$(major "$target")
 printf 'Update available: %s -> %s (%s)\n' "$current" "$target" "$edition"
 if [[ $mode == --notes ]]; then cat /var/lib/atlantian/update/available-notes.txt; exit 0; fi
 [[ $mode != --check ]] || exit 0
+for bin in curl jq kexec cpio zstd tar sha256sum systemctl ldd dropbearconvert \
+  dropbear rsync chroot; do need "$bin"; done
+[[ -s /etc/ssh/ssh_host_ed25519_key ]] || fail 'no SSH host key'
+[[ -s /usr/lib/atlantian/ram-upgrade-busybox ]] || fail 'static RAM BusyBox missing'
+[[ -r /sys/firmware/fdt ]] || fail 'live FDT missing'
+[[ $(cat /proc/sys/kernel/kexec_load_disabled) == 0 ]] || fail 'kexec disabled'
+case "$(tr -d '\000' </proc/device-tree/model)" in *Antminer*S9*) ;; *) fail 'unsupported board' ;; esac
+mem=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+[[ $mem =~ ^[0-9]+$ && $mem -ge 700000 ]] || fail 'RAM upgrade requires at least 700000 KiB available (1 GiB board); discovery remains available'
 if [[ $mode != --yes ]]; then
  read -rp 'Type UPGRADE to stage autonomous RAM maintenance: ' answer
  [[ $answer == UPGRADE ]] || { echo 'Cancelled.'; exit 0; }
