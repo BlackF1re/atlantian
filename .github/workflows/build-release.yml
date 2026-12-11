@@ -71,15 +71,18 @@ jobs:
           already_published=false
           reuse_run_id=""
 
-          if [[ "$WEEKLY_SCHEDULE" == true && "$SCHEDULED_PUBLICATION_PAUSED" == true ]]; then
-            build_required=false
-            echo 'Scheduled publication is temporarily paused pending RAM hardware validation.'
-          elif [[ "$MANUAL_PUBLICATION" == true ]]; then
+          if [[ "$MANUAL_PUBLICATION" == true ]]; then
             publish_requested=true
           elif [[ "$WEEKLY_SCHEDULE" == true ]]; then
             release_pending=$(scripts/release-pending.sh "$GITHUB_SHA")
             case "$release_pending" in
-              true) publish_requested=true ;;
+              true)
+                if [[ "$SCHEDULED_PUBLICATION_PAUSED" == true ]]; then
+                  echo 'Scheduled publication is paused; building and validating only.'
+                else
+                  publish_requested=true
+                fi
+                ;;
               false) build_required=false; echo 'No release-relevant changes since last release.' ;;
               *) echo "Invalid release-pending result: $release_pending" >&2; exit 1 ;;
             esac

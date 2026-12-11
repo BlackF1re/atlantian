@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Release-upgrade gate: install the newly built AtlANTian packages into the
-# newest eligible published SD release with the same transactional boot ABI and
-# a retained verified Actions artifact, then verify persistent state survives.
-# Public Release assets are intentionally never downloaded here so CI cannot
-# pollute download metrics.
+# newest eligible published SD release with the same transactional boot ABI,
+# then verify persistent state survives. Prefer the private verified artifact;
+# fall back to the signed public image if retention removed it.
 set -euo pipefail
 
 ARTIFACT_DIR=${1:?artifact directory}
@@ -23,7 +22,7 @@ fi
 
 fail() { printf 'release upgrade: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "required command is missing: $1"; }
-for cmd in curl gh git sed python3 jq dpkg dpkg-deb sha256sum losetup mount umount mountpoint parted e2fsck resize2fs chroot cmp awk truncate update-binfmts; do
+for cmd in curl gh git sed python3 jq dpkg dpkg-deb sha256sum losetup mount umount mountpoint parted e2fsck resize2fs chroot cmp awk truncate update-binfmts xz; do
   need "$cmd"
 done
 [[ $TARGET_MAJOR =~ ^[0-9]+$ ]] || fail 'target Debian major is not numeric'
@@ -93,6 +92,8 @@ while IFS= read -r tag; do
   version=${tag#v}
   canonical_version "$version" || continue
   version_lt "$version" "$TARGET_VERSION" || continue
+  source_major=${version%%.*}
+  (( source_major == TARGET_MAJOR || source_major == TARGET_MAJOR - 1 )) || continue
   if [[ -n $SOURCE_VERSION ]] && ! version_lt "$SOURCE_VERSION" "$version"; then
     continue
   fi
@@ -109,7 +110,7 @@ while IFS= read -r tag; do
       --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == env.SOURCE_SHA_CANDIDATE)] | sort_by(.created_at) | last | .workflow_run.id // empty' \
       2>/dev/null || true
   )
-  [[ $run_id =~ ^[0-9]+$ ]] || continue
+  [[ $run_id =~ ^[0-9]+$ ]] || run_id=
 
   SOURCE_TAG=$tag
   SOURCE_VERSION=$version
@@ -119,23 +120,47 @@ while IFS= read -r tag; do
 done < <(jq -r '.[] | select(.draft == false) | .tag_name // empty' "$WORK/releases.json")
 
 if [[ -z $SOURCE_TAG ]]; then
-  echo "No earlier published SD release with boot ABI $TARGET_BOOT_ABI has a retained verified Actions artifact; release-upgrade gate is not applicable."
+  echo "No earlier eligible published SD release with boot ABI $TARGET_BOOT_ABI; release-upgrade gate is not applicable."
   exit 0
 fi
 
 echo "SD release upgrade gate (boot ABI $TARGET_BOOT_ABI): $SOURCE_TAG -> v$TARGET_VERSION"
-gh run download "$SOURCE_RUN_ID" \
-  --repo "$REPO" \
-  --name "$SOURCE_ARTIFACT_NAME" \
-  --dir "$WORK/source"
-
-[[ -s $WORK/source/VERIFIED-SOURCE-SHA ]] || fail 'source verified artifact has no source-SHA seal'
-[[ -s $WORK/source/VERIFIED-VERSION ]] || fail 'source verified artifact has no version seal'
-[[ $(cat "$WORK/source/VERIFIED-SOURCE-SHA") == "$SOURCE_SHA" ]] || fail 'source verified artifact SHA mismatch'
-[[ $(cat "$WORK/source/VERIFIED-VERSION") == "$SOURCE_VERSION" ]] || fail 'source verified artifact version mismatch'
 METADATA=$WORK/source/RELEASE-METADATA.json
 SUMS=$WORK/source/SHA256SUMS
-[[ -s $METADATA && -s $SUMS ]] || fail 'source verified artifact metadata/checksums are incomplete'
+if [[ -n $SOURCE_RUN_ID ]]; then
+  gh run download "$SOURCE_RUN_ID" \
+    --repo "$REPO" \
+    --name "$SOURCE_ARTIFACT_NAME" \
+    --dir "$WORK/source"
+  [[ -s $WORK/source/VERIFIED-SOURCE-SHA ]] || fail 'source verified artifact has no source-SHA seal'
+  [[ -s $WORK/source/VERIFIED-VERSION ]] || fail 'source verified artifact has no version seal'
+  [[ $(cat "$WORK/source/VERIFIED-SOURCE-SHA") == "$SOURCE_SHA" ]] || fail 'source verified artifact SHA mismatch'
+  [[ $(cat "$WORK/source/VERIFIED-VERSION") == "$SOURCE_VERSION" ]] || fail 'source verified artifact version mismatch'
+  source_kind="verified Actions artifact $SOURCE_ARTIFACT_NAME"
+else
+  echo 'Private source artifact unavailable; verifying the signed public release image.'
+  . "$PROJECT/config/release-trust.env"
+  compressed="atlantian-$SOURCE_VERSION.img.xz"
+  gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK/source" \
+    --pattern "$compressed" --pattern RELEASE-METADATA.json \
+    --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json
+  curl -fL --retry 3 --connect-timeout 20 -o "$WORK/cosign" "$ATLANTIAN_COSIGN_AMD64_URL"
+  [[ $(sha256sum "$WORK/cosign" | awk '{print $1}') == "$ATLANTIAN_COSIGN_AMD64_SHA256" ]] || fail 'Cosign checksum mismatch'
+  chmod 0755 "$WORK/cosign"
+  "$WORK/cosign" verify-blob "$SUMS" --bundle "$WORK/source/SHA256SUMS.sigstore.json" \
+    --certificate-identity "$ATLANTIAN_RELEASE_SIGNING_IDENTITY" \
+    --certificate-oidc-issuer "$ATLANTIAN_RELEASE_SIGNING_ISSUER"
+  for name in "$compressed" RELEASE-METADATA.json; do
+    expected=$(awk -v name="$name" '$2 == name || $2 == "*" name { print $1; exit }' "$SUMS")
+    [[ $expected =~ ^[0-9a-f]{64}$ ]] || fail "signed manifest lacks digest for $name"
+    [[ $(sha256sum "$WORK/source/$name" | awk '{print $1}') == "$expected" ]] || fail "signed asset checksum mismatch: $name"
+  done
+  revision=$(jq -er .source_revision "$METADATA")
+  [[ $revision =~ ^[0-9a-f]{12,40}$ && $SOURCE_SHA == "$revision"* ]] || fail 'signed source revision mismatch'
+  xz -dc "$WORK/source/$compressed" >"$WORK/source/${compressed%.xz}"
+  source_kind="signed public release image"
+fi
+[[ -s $METADATA && -s $SUMS ]] || fail 'source metadata/checksums are incomplete'
 
 image_name=$(python3 - "$METADATA" "$SOURCE_VERSION" <<'PY'
 import json, os, sys
@@ -151,10 +176,14 @@ PY
 )
 IMAGE=$WORK/source/$image_name
 [[ -s $IMAGE ]] || fail "source verified artifact is missing image: $image_name"
-expected=$(awk -v name="$image_name" '$2 == name || $2 == "*" name { print $1; exit }' "$SUMS")
-[[ $expected =~ ^[0-9a-f]{64}$ ]] || fail "SHA256SUMS has no digest for $image_name"
-actual=$(sha256sum "$IMAGE" | awk '{print $1}')
-[[ $actual == "$expected" ]] || fail "source release image checksum mismatch: expected $expected, got $actual"
+if [[ -n $SOURCE_RUN_ID ]]; then
+  expected=$(awk -v name="$image_name" '$2 == name || $2 == "*" name { print $1; exit }' "$SUMS")
+  [[ $expected =~ ^[0-9a-f]{64}$ ]] || fail "SHA256SUMS has no digest for $image_name"
+  actual=$(sha256sum "$IMAGE" | awk '{print $1}')
+  [[ $actual == "$expected" ]] || fail "source release image checksum mismatch: expected $expected, got $actual"
+else
+  [[ "$image_name.xz" == "$compressed" ]] || fail 'signed image name mismatch'
+fi
 
 truncate -s "+${EXPAND_MIB}M" "$IMAGE"
 parted -s "$IMAGE" resizepart 2 100%
@@ -236,4 +265,4 @@ if grep -qE '^ /etc/systemd/system/atlantian-.*\.(service|timer)( |$)' <<<"$new_
   fail 'atlantian-platform registers vendor systemd units as conffiles'
 fi
 
-echo "SD release upgrade gate passed: $SOURCE_TAG -> v$TARGET_VERSION (verified Actions artifact $SOURCE_ARTIFACT_NAME)"
+echo "SD release upgrade gate passed: $SOURCE_TAG -> v$TARGET_VERSION ($source_kind)"

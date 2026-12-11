@@ -29,6 +29,6 @@ esac
 
 edition=$(cat /run/atlantian/storage-edition 2>/dev/null || cat /usr/lib/atlantian/storage-edition 2>/dev/null || echo sd)
 if [ "$edition" = nand ]; then
-  echo 'atlantian-kernel cannot update a live NAND edition; run atlantian-sysupgrade to stage verified maintenance on the recovery microSD' >&2
+  echo 'atlantian-kernel cannot update a live NAND edition; run atlantian-sysupgrade to stage verified RAM maintenance' >&2
   exit 78
 fi
