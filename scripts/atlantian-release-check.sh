@@ -128,8 +128,8 @@ while [ "$page" -le "$MAX_RELEASE_PAGES" ]; do
   [ "$count" -eq 100 ] || break; page=$((page + 1))
 done
 
-if [ -n "$best_next" ] && { [ -z "$best_same_version" ] || newer "$best_next_version" "$best_same_version"; }; then json=$best_next
-elif [ -n "$best_same" ]; then json=$best_same
+if [ -n "$best_same" ]; then json=$best_same
+elif [ -n "$best_next" ]; then json=$best_next
 else clear_state; echo "No newer compatible authenticated AtlANTian release found for installed version $installed."; exit 0; fi
 
 tag=$(printf '%s' "$json" | jq -r '.tag_name // empty'); published=$(printf '%s' "$json" | jq -r '.published_at // empty')

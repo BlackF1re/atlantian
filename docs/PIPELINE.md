@@ -109,7 +109,7 @@ The fast contracts check externally meaningful boundaries rather than exact pros
 
 - `publish=false` on `main`: build/verify only.
 - `publish=true` on `main`: build or reuse a matching verified artifact, then publish the configured release channel.
-- weekly Sunday 12:17 Asia/Tomsk: publish only when release-relevant sources have changed since the previous release tag. Changes to documentation alone are ignored. A manual `publish=true` remains available for urgent releases.
+- weekly Sunday 12:17 Asia/Tomsk: build when release-relevant sources have changed since the previous release tag. Scheduled publication is temporarily paused for hardware validation; the full build still runs. Changes to documentation alone are ignored. A manual `publish=true` remains available for urgent releases.
 
 The workflow refuses to publish a build if `main` moved after the source revision was selected.
 
@@ -122,7 +122,7 @@ A full build validates:
 5. release package inventory;
 6. SD image layout and A/B FIT structure;
 7. NAND bundle geometry and exact raw read lengths;
-8. upgrade from the newest eligible published SD release using its private verified Actions artifact;
+8. upgrade from the newest eligible published SD release using its private verified Actions artifact, or the authenticated public image when the private artifact is unavailable;
 9. NAND persistent-state rebase;
 10. source-tree cleanliness;
 11. SHA-256 manifests and GitHub build provenance.
@@ -140,7 +140,7 @@ AtlANTian publishes **one active beta channel** rather than generating parallel 
 - creates the anonymous `atlantian-update.json` accounting marker;
 - regenerates public `SHA256SUMS` over the public payload assets only.
 
-The base publication contains the compressed image, three AtlANTian `.deb` packages, NAND bundle, update marker, `RELEASE-METADATA.json` and public `SHA256SUMS`. The raw `.img` stays private in the verified Actions artifact so integration tests do not inflate public download counters.
+The base publication contains the compressed image, three AtlANTian `.deb` packages, NAND bundle, update marker, `RELEASE-METADATA.json` and public `SHA256SUMS`. The raw `.img` stays private in the verified Actions artifact so normal integration tests do not inflate public download counters. If that artifact is missing, the cross-release gate verifies and decompresses the signed public `.img.xz` instead; this exceptional download counts in GitHub metrics.
 
 `SHA256SUMS.sigstore.json` is **not** part of `SHA256SUMS` (a manifest cannot recursively checksum its own signature). It is attached afterward by the separate Release Signature workflow.
 
@@ -213,11 +213,11 @@ It:
 - publishes aggregate `imageDownloads` and `systemUpdates` through GitHub Pages;
 - publishes a per-release/per-asset index/mirror used by the retained backfill path;
 - can idempotently rewrite release-note artifact tables after the Pages payload has been deployed;
-- prunes superseded retained release-build artifacts while a newest verified release artifact is retained. If global run retention already removed that artifact with its workflow run, the cleanup safely skips without affecting a published release.
+- prunes superseded retained release-build artifacts while a newest verified release artifact is retained. If the artifact expired or was deleted, the cleanup safely skips without affecting a published release. Automated run cleanup excludes Build & Release and Release Signature runs.
 
 Initial release notes no longer depend on a not-yet-deployed Pages key: `generate-release-notes.sh` uses Shields' native exact-tag/exact-asset GitHub download endpoint for the first artifact table. The later metrics backfill runs from a validated release snapshot after the Pages deployment, so the aggregate/per-asset mirror remains useful without being a prerequisite for initial release rendering.
 
-Runtime update accounting is anonymous and best-effort: fetching `atlantian-update.json` never gates a real update. CI consumes private verified artifacts instead of public release assets where a test download would distort counters.
+Runtime update accounting is anonymous and best-effort: fetching `atlantian-update.json` never gates a real update. CI prefers private verified artifacts to avoid distorting counters; the signed public-image fallback may increment them.
 
 ## Release identity
 

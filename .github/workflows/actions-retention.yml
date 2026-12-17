@@ -27,14 +27,14 @@ concurrency:
 
 jobs:
   prune:
-    name: Keep 10 newest runs
+    name: Keep recent runs and preserve release builds
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       KEEP_RUNS: '10'
     steps:
-      - name: Delete completed runs outside the global retention window
+      - name: Delete old non-release runs
         run: |
           set -euo pipefail
           inventory=$(mktemp)
@@ -46,6 +46,7 @@ jobs:
           jq -r --argjson keep "$KEEP_RUNS" '
             [.[].workflow_runs[]]
             | unique_by(.id)
+            | map(select(.name != "Build & Release" and .name != "Release Signature"))
             | sort_by(.created_at, .id)
             | reverse
             | .[$keep:][]
@@ -54,7 +55,7 @@ jobs:
           ' "$inventory" >"$stale"
 
           stale_count=$(wc -l <"$stale")
-          echo "Deleting $stale_count completed workflow runs outside the newest $KEEP_RUNS."
+          echo "Deleting $stale_count completed workflow runs outside the newest $KEEP_RUNS non-release runs."
           export GITHUB_REPOSITORY
           delete_run() {
             local run_id=$1 attempt
@@ -75,5 +76,5 @@ jobs:
             echo "Deleted: $stale_count"
             echo "Remaining: $remaining"
             echo
-            echo "Only completed runs outside the newest $KEEP_RUNS are deleted; active runs are retained until a later cleanup."
+            echo "Only completed non-release runs outside the newest $KEEP_RUNS are deleted. Release builds/signatures follow normal GitHub retention."
           } >>"$GITHUB_STEP_SUMMARY"

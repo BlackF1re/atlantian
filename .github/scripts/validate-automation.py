@@ -151,9 +151,9 @@ retention_jobs = retention.get("jobs", {})
 if set(retention_jobs) != {"prune"}:
     fail("Actions run retention must contain only its prune job")
 retention_text = (WF / "actions-retention.yml").read_text(encoding="utf-8")
-for token in ("KEEP_RUNS: '10'", ".[$keep:][]", 'select(.status == "completed")', "actions/runs/$run_id"):
+for token in ("KEEP_RUNS: '10'", ".[$keep:][]", 'select(.status == "completed")', '.name != "Build & Release"', '.name != "Release Signature"', "actions/runs/$run_id"):
     if token not in retention_text:
-        fail(f"Actions run retention lost its global ten-run guard: {token}")
+        fail(f"Actions run retention lost its non-release retention guard: {token}")
 
 upstream_jobs = upstream["jobs"]
 if set(upstream_jobs) != {"candidate", "apply"}:

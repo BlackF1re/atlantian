@@ -28,7 +28,7 @@ EOF_USAGE
 fatal() { echo "atlantian-nand-install: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fatal "missing required command: $1"; }
 step() { printf '\n==> %s\n' "$*"; }
-lock_install() { need flock; mkdir -p /run/lock; exec 9>/run/lock/atlantian-nand-install.lock; flock -n 9 || fatal 'another NAND installation is already running'; }
+lock_install() { need flock; mkdir -p /run/lock; exec 9>/run/lock/atlantian-maintenance.lock; flock -n 9 || fatal 'another AtlANTian maintenance operation is running'; }
 verify_host() {
   [ "$(id -u)" -eq 0 ] || fatal 'run as root'
   model=$(tr -d '\000' </proc/device-tree/model 2>/dev/null || true); case "$model" in *Antminer*S9*) ;; *) fatal "unsupported board model: $model" ;; esac

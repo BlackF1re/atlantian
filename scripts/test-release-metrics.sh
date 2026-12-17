@@ -37,10 +37,12 @@ for item in \
   'artifacts/current/SHA256SUMS'; do require "$item" "$block"; done
 reject '$ATLANTIAN_IMAGE_NAME.img"' "$block"
 
-# CI upgrade testing must use the private SHA-sealed Actions artifact, not public downloads.
+# CI prefers private artifacts, with an authenticated public-image fallback after expiry.
 require 'gh run download "$SOURCE_RUN_ID"' "$upgrade"
 require 'atlantian-verified-${source_sha}' "$upgrade"
-reject 'browser_download_url' "$upgrade"
+require 'gh release download "$SOURCE_TAG"' "$upgrade"
+require 'verify-blob "$SUMS"' "$upgrade"
+require 'signed asset checksum mismatch' "$upgrade"
 
 # Anonymous update accounting stays best-effort in the sole RAM updater.
 require 'atlantian-update.json' "$checker"

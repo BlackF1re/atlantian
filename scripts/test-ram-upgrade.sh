@@ -23,6 +23,9 @@ import subprocess, sys
 s,a=[Path(p).read_text() for p in sys.argv[1:]]
 init=s.split("<<'INIT'\n",1)[1].split("\nINIT\n",1)[0]
 subprocess.run(['sh','-n'],input=init,text=True,check=True)
+assert s.index('[[ $mode != --check ]] || exit 0') < s.index('mem=$(awk')
+assert s.index('if [[ $mode == --notes ]]') < s.index('mem=$(awk')
+assert s.index('flock -n 9') < s.index('kexec --load')
 assert s.index('atlantian-verify-release') < s.index('kexec --load')
 assert s.index("check_public_hash \"$archive\"") < s.index('kexec --load')
 assert s.index('cp -a "$work/payload/."') < s.index('kexec --load')

@@ -19,7 +19,7 @@ AtlANTian system releases are installed through a **signed, offline kexec RAM-ma
 4. Boot RAM Linux with DHCP and temporary SSH access, independent of the old installed root. Recheck the payload and collect state **before** destructive work.
 5. Update the original SD or NAND, verify the result, then reboot with the **same physical boot-source jumper setting**. There is no SD/NAND jumper handoff for upgrades.
 
-At least 700 MiB of available RAM is required before staging. RAM Linux reserves a bounded 400 MiB runtime tmpfs and checks memory again before overwriting NAND. A normal NAND update using its internal UBIFS layer does not need an inserted SD; an **adopted external upper** does require its own card because that card holds active user data, not update files.
+At least 700,000 KiB (about 684 MiB) of available RAM is required before staging. This excludes 512 MiB boards from RAM upgrades; `--check` and `--notes` remain available on those boards. Use a fresh image and independently back up user data if a 512 MiB board needs a new system release. SD maintenance still needs network access to live APT repositories. RAM Linux reserves a bounded 400 MiB runtime tmpfs and checks memory again before overwriting NAND. A normal NAND update using its internal UBIFS layer does not need an inserted SD; an **adopted external upper** does require its own card because that card holds active user data, not update files.
 
 If an upgrade fails, the RAM maintainer stays running for diagnosis. Connect via SSH on the trusted maintenance network and inspect:
 

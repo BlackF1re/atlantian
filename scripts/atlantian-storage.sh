@@ -147,6 +147,9 @@ status() {
 adopt() {
     require_nand
     [ "$(id -u)" -eq 0 ] || { echo 'run as root' >&2; exit 77; }
+    mkdir -p /run/lock
+    exec 9>/run/lock/atlantian-maintenance.lock
+    flock -n 9 || { echo 'another AtlANTian maintenance operation is running' >&2; exit 75; }
     dev=${1:-$TARGET}
     [ "$dev" = "$TARGET" ] || {
         echo "for safety, extroot adoption accepts only the microSD device $TARGET" >&2
